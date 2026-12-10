@@ -278,6 +278,152 @@
     color: white;
 }
 
+.project-slideshow {
+    margin: 4px 0 12px;
+    padding: 12px;
+    border: 1px solid #d5e0ec;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(23, 50, 77, .08);
+}
+
+.project-slideshow-header,
+.project-slideshow-controls,
+.project-data-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.project-slideshow-header {
+    margin-bottom: 8px;
+    color: #17324d;
+}
+
+.project-slideshow-controls button {
+    width: 30px;
+    height: 30px;
+    border: 1px solid #d5e0ec;
+    border-radius: 50%;
+    background: #f7fafc;
+    color: #1769aa;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.project-slideshow-controls button:disabled {
+    opacity: .45;
+    cursor: default;
+}
+
+.project-slide-title {
+    margin: 0 0 5px;
+    color: #1769aa;
+    font-size: 15px;
+    line-height: 1.4;
+}
+
+.project-slide-detail {
+    margin-top: 3px;
+    color: #5b6573;
+    font-size: 12px;
+}
+
+.project-data-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+}
+
+.project-admin-button {
+    min-height: 34px;
+    padding: 7px 12px;
+    border: 0;
+    border-radius: 7px;
+    background: #1769aa;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.project-admin-button.danger {
+    background: #b42318;
+}
+
+.project-admin-button.secondary {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #263648;
+}
+
+.project-data-notice,
+.project-data-message {
+    min-height: 18px;
+    margin: 8px 0;
+    color: #475569;
+    font-size: 13px;
+}
+
+.project-data-message[data-kind="error"] {
+    color: #b42318;
+}
+
+.project-data-message[data-kind="success"] {
+    color: #067647;
+}
+
+.project-form-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 10004;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, .55);
+}
+
+.project-form-modal[hidden] {
+    display: none !important;
+}
+
+.project-form-card {
+    width: min(620px, 100%);
+    max-height: min(90vh, 760px);
+    overflow: auto;
+    padding: 18px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 14px 40px rgba(15, 23, 42, .25);
+}
+
+.project-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+}
+
+.project-form-grid label {
+    display: grid;
+    gap: 5px;
+    color: #344054;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.project-form-grid input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 38px;
+    padding: 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    font: inherit;
+}
+
+.project-form-grid .wide {
+    grid-column: 1 / -1;
+}
+
 .project-data-overlay {
     position: fixed;
     inset: 0;
@@ -302,7 +448,7 @@
 
 .project-data-table {
     width: 100%;
-    min-width: 920px;
+    min-width: 640px;
     border-collapse: collapse;
 }
 
@@ -319,6 +465,16 @@
     top: 0;
     z-index: 1;
     background: #f7f7f7;
+}
+
+@media (max-width: 560px) {
+    .project-form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .project-form-grid .wide {
+        grid-column: auto;
+    }
 }
 
 .customer-popup table {
@@ -973,6 +1129,10 @@ body:not(.auth-ready) #project-data-overlay {
                 </svg>
             </button>
             <div id="auth-profile-dropdown" class="auth-profile-dropdown" hidden>
+                <button type="button" id="auth-manage-projects" class="auth-profile-action" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H20v14H5.5A1.5 1.5 0 0 0 4 19.5v-14ZM4 19.5A1.5 1.5 0 0 1 5.5 18H20m-12-9h8m-8 4h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    Kelola Project
+                </button>
                 <button type="button" id="auth-manage-users" class="auth-profile-action" hidden>
                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-3h6m-3-3v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
                     Kelola Akun
@@ -1012,22 +1172,35 @@ body:not(.auth-ready) #project-data-overlay {
     </section>
 	<br>
     <div class="filter-group">
+	    <section class="project-slideshow" aria-label="Project yang akan berjalan">
+	        <div class="project-slideshow-header">
+	            <strong>Project yang akan berjalan</strong>
+	            <div class="project-slideshow-controls">
+	                <button id="project-slide-prev" type="button" aria-label="Project sebelumnya">‹</button>
+	                <span id="project-slide-count" aria-live="polite">0 / 0</span>
+	                <button id="project-slide-next" type="button" aria-label="Project berikutnya">›</button>
+	            </div>
+            </div>
+	        <div id="project-slide-body" aria-live="polite">Memuat project...</div>
+	    </section>
         <form id="coordinate-search-form">
             <label for="coordinate-search-input">Cari lokasi dengan koordinat</label>
             <!--<small style="display:block; color:#666;">Contoh: -7.2575, 112.7521</small>-->
             <div style="display:flex; gap:6px; margin-bottom:4px;">
                 <input
-                type="text"
-                id="coordinate-search-input"
-                placeholder="Latitude, longitude"
-                aria-describedby="coordinate-search-message"
-                style="flex:1; min-width:0; padding:8px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;">
-            <button type="submit" style="padding:8px 12px; border:0; border-radius:6px; background:#0d9103; color:white; cursor:pointer;">Cari</button>
-        </div>
-        <!--<small style="display:block; color:#666; ">Klik tombol ukur, lalu klik beberapa titik pada peta untuk membuat belokan.</small>-->
-        <button id="coordinate-ruler-button" type="button" aria-pressed="false" disabled hidden style="width:100%; padding:8px; border:1px solid #94a3b8; border-radius:6px; background:#1e76cf; color:#ffffff; cursor:pointer;"><b>Ukur jarak dari pin</b></button>
-        <b><p id="coordinate-search-message" role="status" aria-live="polite" style="margin:4px 0 8px; font-size:12px;"></p></b>
-    </form>
+	                type="text"
+	                id="coordinate-search-input"
+	                placeholder="Latitude, longitude"
+	                aria-describedby="coordinate-search-message"
+	                style="flex:1; min-width:0; padding:8px; border:1px solid #ccc; border-radius:6px; box-sizing:border-box;">
+	            <button type="submit" style="padding:8px 12px; border:0; border-radius:6px; background:#0d9103; color:white; cursor:pointer;">Cari</button>
+	        </div>
+	        <!--<small style="display:block; color:#666; ">Klik tombol ukur, lalu klik beberapa titik pada peta untuk membuat belokan.</small>-->
+	        <button id="coordinate-ruler-button" type="button" aria-pressed="false" disabled hidden style="width:100%; padding:8px; border:1px solid #94a3b8; border-radius:6px; background:#1e76cf; color:#ffffff; cursor:pointer;"><b>Ukur jarak dari pin</b></button>
+	        <b><p id="coordinate-search-message" role="status" aria-live="polite" style="margin:4px 0 8px; font-size:12px;"></p></b>
+	    </form>
+    <div id="project-storage-message" class="project-data-notice" role="status" aria-live="polite"></div>
+
     <label for="project-filter-name">Cari Nama Project</label>
         <input
             type="text"
@@ -1138,32 +1311,76 @@ body:not(.auth-ready) #project-data-overlay {
     </div>
 </div>
 
-<section id="project-data-overlay" class="project-data-overlay" hidden aria-labelledby="project-data-title">
+<section id="project-data-overlay" class="project-data-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="project-data-title">
     <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
         <div>
-            <h2 id="project-data-title" style="margin:0; font-size:20px;">Data Project</h2>
+            <h2 id="project-data-title" style="margin:0; font-size:20px;">Project Berjalan</h2>
             <div id="project-data-count" style="margin-top:4px; color:#555; font-size:13px;"></div>
         </div>
-        <button id="project-data-close" type="button" class="btn btn-danger">X Tutup</button>
+        <div class="project-data-actions">
+            <button id="project-add-button" type="button" class="project-admin-button">Tambah Project</button>
+            <button id="project-data-close" type="button" class="btn btn-danger">X Tutup</button>
+        </div>
     </div>
+    <div id="project-data-notice" class="project-data-notice" role="status" aria-live="polite"></div>
+    <div id="project-data-message" class="project-data-message" role="status" aria-live="polite"></div>
     <div class="project-data-table-wrapper">
         <table class="project-data-table">
             <thead>
                 <tr>
                     <th>Kota</th>
-                    <th>Nama Project</th>
-                    <th>Nama PIC</th>
                     <th>Lokasi Project</th>
-                    <th>Tanggal implementasi</th>
-                    <th>Status Pekerjaan</th>
-                    <th>Data rack</th>
-                    <th>Link dokumentasi</th>
+                    <th>Nama Project</th>
+                    <th>Aksi</th>
                 </tr>
             </thead>
             <tbody id="project-data-tbody"></tbody>
         </table>
     </div>
 </section>
+
+<div id="project-form-modal" class="project-form-modal" role="dialog" aria-modal="true" aria-labelledby="project-form-title" hidden>
+    <form id="project-editor-form" class="project-form-card">
+        <h2 id="project-form-title" style="margin:0 0 14px; font-size:20px;">Tambah Project</h2>
+        <div class="project-form-grid">
+            <label>Kota
+                <input name="city" maxlength="120">
+            </label>
+            <label>Nama Project
+                <input name="name" maxlength="200" required>
+            </label>
+            <label>Nama PIC
+                <input name="pic" maxlength="120">
+            </label>
+            <label>Lokasi Project
+                <input name="location" maxlength="200">
+            </label>
+            <label>Tanggal implementasi
+                <input name="implementationDate" maxlength="40" placeholder="dd/mm/yyyy">
+            </label>
+            <label>Status Pekerjaan
+                <input name="workStatus" maxlength="100">
+            </label>
+            <label>Latitude
+                <input name="latitude" type="number" min="-90" max="90" step="any" required>
+            </label>
+            <label>Longitude
+                <input name="longitude" type="number" min="-180" max="180" step="any" required>
+            </label>
+            <label>Data rack (URL)
+                <input name="rackUrl" type="url" maxlength="2048">
+            </label>
+            <label>Link dokumentasi (URL)
+                <input name="documentationUrl" type="url" maxlength="2048">
+            </label>
+        </div>
+        <div id="project-form-message" class="project-data-message" role="alert" aria-live="assertive"></div>
+        <div class="project-data-actions" style="justify-content:flex-end; margin-top:12px;">
+            <button id="project-form-cancel" class="project-admin-button secondary" type="button">Batal</button>
+            <button id="project-form-submit" class="project-admin-button" type="submit">Simpan</button>
+        </div>
+    </form>
+</div>
 
 <button id="dashboard-toggle">📊</button>
         <div id="map">
@@ -1173,7 +1390,7 @@ body:not(.auth-ready) #project-data-overlay {
             </div>
         </div>
         <script defer src="./resources/supabase-config.js?v=20261123.5"></script>
-        <script defer src="./resources/browser-auth.js?v=20261210.10"></script>
+        <script defer src="./resources/browser-auth.js?v=20261210.13"></script>
         
     </body>
 </html>

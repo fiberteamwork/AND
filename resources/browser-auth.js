@@ -2,12 +2,14 @@
     'use strict';
 
     const SESSION_LABEL = 'eastRegionalSession';
+    const LOCAL_AUTH_MODE = window.location.protocol === 'file:' ||
+        ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname) ||
+        window.location.hostname.endsWith('.test');
     let authClient;
+    let localCsrfToken = '';
     let activeAccount = null;
+    let listedAccounts = [];
     let editingAccountId = null;
-    let editingOwnAccount = false;
-    window.dashboardSupabaseClient = null;
-    window.dashboardActiveAccount = null;
     let resolveReady;
     const ready = new Promise(resolve => {
         resolveReady = resolve;
@@ -28,31 +30,40 @@
             'resources/ol-layerswitcher.js',
             'resources/photon-geocoder-autocomplete.min.js',
             'resources/olms.js',
-            'layers/SIDOARJO_1.js',
-            'layers/Denpasar_1.js',
-            'layers/surabaya_2.js',
-            'styles/SIDOARJO_1_style.js',
-            'styles/surabaya_2_style.js',
-            'layers/layers.js?v=20261117.18',
+            'resources/kmz-layers.js?v=20261210.7',
             'resources/Autolinker.min.js',
-            'resources/qgis2web.js',
-            'https://cdn.jsdelivr.net/npm/chart.js',
-            'resources/customer-map.js?v=20261127.1'
+            'resources/qgis2web.js?v=20261210.4',
+            'resources/customer-map.js?v=20261210.2'
         ];
 
         const loadingMessage = byId('map-loading-message');
         if (loadingMessage) loadingMessage.textContent = 'Memuat komponen peta...';
-        mapLoadPromise = Promise.all(scripts.map(src => new Promise((resolve, reject) => {
+        const scriptPromises = scripts.map(src => new Promise((resolve, reject) => {
             const script = document.createElement('script');
             script.async = false;
             script.src = src;
             script.onload = resolve;
             script.onerror = () => reject(new Error('Gagal memuat komponen peta: ' + src));
             document.body.appendChild(script);
-        }))).catch(error => {
+        }));
+        const chartScript = document.createElement('script');
+        chartScript.src = 'https://cdn.jsdelivr.net/npm/chart.js';
+        chartScript.onload = () => {
+            if (typeof updateChart === 'function') {
+                updateChart(customers);
+                updateODCChart(customers);
+            }
+        };
+        chartScript.onerror = () => {
+            console.warn('[MAP] Chart.js tidak tersedia; grafik dinonaktifkan.');
+        };
+        document.body.appendChild(chartScript);
+
+        mapLoadPromise = Promise.all(scriptPromises).catch(error => {
             console.error('[MAP] Pemuatan peta gagal:', error);
             if (loadingMessage) {
-                loadingMessage.textContent = 'Peta gagal dimuat. Periksa koneksi lalu muat ulang halaman.';
+                loadingMessage.textContent =
+                    `Peta gagal dimuat: ${error.message}. Periksa koneksi lalu muat ulang halaman.`;
             }
             return null;
         });
@@ -68,8 +79,57 @@
         return error && error.message ? error.message : fallback;
     }
 
+    function loadSupabaseSdk() {
+        const hasClientFactory = () =>
+            window.supabase && typeof window.supabase.createClient === 'function';
+        if (hasClientFactory()) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+            script.onload = () => {
+                if (!hasClientFactory()) {
+                    reject(new Error('SDK Supabase termuat, tetapi fungsi createClient tidak tersedia.'));
+                    return;
+                }
+                resolve();
+            };
+            script.onerror = () => reject(new Error('SDK Supabase gagal dimuat.'));
+            document.head.appendChild(script);
+        });
+    }
+
+    function getAuthClient() {
+        if (!authClient || !authClient.auth || !authClient.functions) {
+            throw new Error('Autentikasi Supabase belum siap. Muat ulang halaman dan coba lagi.');
+        }
+        return authClient;
+    }
+
     async function accountApi(action, values) {
-        const { data, error } = await authClient.functions.invoke('account-api', {
+        if (LOCAL_AUTH_MODE) {
+            const headers = { 'Content-Type': 'application/json' };
+            if (localCsrfToken) headers['X-CSRF-Token'] = localCsrfToken;
+            const response = await fetch('./local-account-api.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers,
+                body: JSON.stringify({ action, ...(values || {}) })
+            });
+            let data;
+            try {
+                data = await response.json();
+            } catch {
+                throw new Error('Respons backend akun lokal tidak valid. Pastikan Laragon menjalankan PHP.');
+            }
+            if (data.csrfToken) localCsrfToken = data.csrfToken;
+            if (!response.ok || data.error) {
+                throw new Error(data.error || 'Layanan akun lokal tidak dapat dihubungi.');
+            }
+            return data;
+        }
+
+        const client = getAuthClient();
+        const { data, error } = await client.functions.invoke('account-api', {
             body: { action, ...(values || {}) }
         });
 
@@ -89,14 +149,11 @@
     }
 
     function loginAccount(account) {
-        activeAccount = { username: account.username, role: account.role };
-        window.dashboardSupabaseClient = authClient;
-        window.dashboardActiveAccount = activeAccount;
+        activeAccount = { userId: account.user_id, username: account.username, role: account.role };
         sessionStorage.setItem(SESSION_LABEL, account.username);
         byId('auth-session-label').textContent =
             `${activeAccount.username} ${activeAccount.role === 'admin' ? 'Admin' : 'User'}`;
         byId('auth-manage-users').hidden = activeAccount.role !== 'admin';
-        byId('auth-project-running').hidden = activeAccount.role !== 'admin';
         setProfileMenuOpen(false);
         byId('auth-gate').hidden = true;
         document.body.classList.add('auth-ready');
@@ -105,14 +162,11 @@
             mapLoading.hidden = window.customerMapReady === true;
         }
         resolveReady(activeAccount);
-        loadMapApplication();
+        window.mapApplicationReady = loadMapApplication();
     }
 
     function showLogin() {
         activeAccount = null;
-        window.dashboardSupabaseClient = null;
-        window.dashboardActiveAccount = null;
-        byId('auth-project-running').hidden = true;
         setProfileMenuOpen(false);
         sessionStorage.removeItem(SESSION_LABEL);
         document.body.classList.remove('auth-ready');
@@ -121,8 +175,6 @@
         byId('auth-login-view').hidden = false;
         byId('user-management-modal').hidden = true;
         byId('change-password-modal').hidden = true;
-        byId('project-running-modal').hidden = true;
-        byId('project-running-toast').hidden = true;
         byId('auth-login-username').focus();
     }
 
@@ -136,75 +188,48 @@
     function renderAccounts(accounts) {
         const list = byId('auth-account-list');
         list.replaceChildren();
-        if (!accounts.length) {
-            const empty = document.createElement('li');
-            empty.textContent = 'Belum ada akun.';
-            list.appendChild(empty);
-            return;
+        const missingIds = accounts.some(account => !account.user_id);
+        if (missingIds) {
+            setMessage(
+                'admin-user-message',
+                'Layanan akun belum mengirim ID akun. Deploy ulang Supabase Edge Function account-api sebelum mengubah atau menghapus akun.'
+            );
         }
-
         accounts
             .sort((left, right) => left.username.localeCompare(right.username))
             .forEach(account => {
                 const item = document.createElement('li');
                 const info = document.createElement('div');
                 info.className = 'auth-account-info';
-                const name = document.createElement('strong');
+                const name = document.createElement('span');
                 const role = document.createElement('strong');
-                const actions = document.createElement('div');
-                actions.className = 'auth-account-actions';
-                const isCurrentAccount = activeAccount &&
-                    account.username.toLowerCase() === activeAccount.username.toLowerCase();
                 name.textContent = account.username;
                 role.textContent = account.role === 'admin' ? 'Admin' : 'User';
-                const details = document.createElement('small');
-                details.textContent = isCurrentAccount ? `${role.textContent} · akun Anda` : role.textContent;
-                const edit = document.createElement('button');
-                edit.type = 'button';
-                edit.dataset.accountAction = 'edit';
-                edit.textContent = 'Ubah';
-                edit.addEventListener('click', () => beginAccountEdit(account));
-                const remove = document.createElement('button');
-                remove.type = 'button';
-                remove.dataset.accountAction = 'delete';
-                remove.textContent = 'Hapus';
-                remove.disabled = isCurrentAccount;
-                if (isCurrentAccount) remove.title = 'Akun yang sedang digunakan tidak dapat dihapus.';
-                remove.addEventListener('click', () => deleteManagedAccount(account, remove));
-                info.append(name, details);
-                actions.append(edit, remove);
+                info.append(name, role);
+                const isActiveAccount = activeAccount && account.user_id === activeAccount.userId;
+                if (isActiveAccount) {
+                    const note = document.createElement('small');
+                    note.textContent = 'Akun yang sedang digunakan';
+                    info.appendChild(note);
+                }
+
+                const actions = document.createElement('div');
+                actions.className = 'auth-account-actions';
+                [
+                    { action: 'edit', label: 'Ubah' },
+                    { action: 'delete', label: 'Hapus' }
+                ].forEach(({ action, label }) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.dataset.accountAction = action;
+                    button.dataset.userId = account.user_id;
+                    button.textContent = label;
+                    if (isActiveAccount) button.title = 'Kelola akun yang sedang digunakan.';
+                    actions.appendChild(button);
+                });
                 item.append(info, actions);
                 list.appendChild(item);
             });
-    }
-
-    function resetAccountForm() {
-        editingAccountId = null;
-        editingOwnAccount = false;
-        byId('admin-user-form').reset();
-        byId('admin-password-label').textContent = 'Password (minimal 8 karakter)';
-        byId('admin-new-password').required = true;
-        byId('admin-password-help').textContent = 'Buat password untuk akun ini. Password minimal 8 karakter.';
-        byId('admin-new-role').disabled = false;
-        byId('admin-user-submit').textContent = 'Tambah Akun';
-        byId('admin-user-cancel-edit').hidden = true;
-    }
-
-    function beginAccountEdit(account) {
-        editingAccountId = account.user_id;
-        editingOwnAccount = Boolean(activeAccount &&
-            account.username.toLowerCase() === activeAccount.username.toLowerCase());
-        byId('admin-new-username').value = account.username;
-        byId('admin-new-password').value = '';
-        byId('admin-new-password').required = false;
-        byId('admin-new-role').value = account.role;
-        byId('admin-new-role').disabled = editingOwnAccount;
-        byId('admin-password-label').textContent = 'Password baru (opsional)';
-        byId('admin-password-help').textContent = 'Kosongkan jika password tidak ingin diubah.';
-        byId('admin-user-submit').textContent = 'Simpan Perubahan';
-        byId('admin-user-cancel-edit').hidden = false;
-        setMessage('admin-user-message', '');
-        byId('admin-new-username').focus();
     }
 
     function setProfileMenuOpen(open) {
@@ -217,15 +242,58 @@
 
     async function refreshAccounts() {
         const result = await accountApi('list');
-        renderAccounts(result.accounts);
+        listedAccounts = result.accounts;
+        renderAccounts(listedAccounts);
+    }
+
+    async function refreshAfterAccountChange(successMessage, fallback) {
+        setMessage('admin-user-message', successMessage);
+        try {
+            await refreshAccounts();
+        } catch (error) {
+            setMessage('admin-user-message', `${successMessage} ${getErrorMessage(error, fallback)}`);
+        }
+    }
+
+    function resetAccountEditor() {
+        editingAccountId = null;
+        byId('admin-user-form').reset();
+        byId('admin-username-help').textContent = 'Username ini digunakan untuk masuk ke akun.';
+        byId('admin-password-label').textContent = 'Password (minimal 8 karakter)';
+        byId('admin-password-help').textContent = 'Buat password untuk akun ini. Password minimal 8 karakter.';
+        byId('admin-new-password').required = true;
+        byId('admin-new-password').minLength = 8;
+        byId('admin-new-password').placeholder = '';
+        byId('admin-user-submit').textContent = 'Tambah Akun';
+        byId('admin-user-cancel-edit').hidden = true;
+    }
+
+    function editAccount(account) {
+        editingAccountId = account.user_id;
+        byId('admin-new-username').value = account.username;
+        byId('admin-username-help').textContent = 'Username saat ini sudah terisi. Ubah hanya jika ingin mengganti username akun.';
+        byId('admin-new-role').value = account.role;
+        byId('admin-new-password').value = '';
+        byId('admin-password-label').textContent = 'Password baru (opsional)';
+        byId('admin-password-help').textContent = 'Password lama tidak perlu diisi. Biarkan kolom ini kosong untuk mempertahankan password lama, atau isi password baru minimal 8 karakter.';
+        byId('admin-new-password').required = false;
+        byId('admin-new-password').minLength = 0;
+        byId('admin-new-password').placeholder = 'Opsional, minimal 8 karakter';
+        byId('admin-user-submit').textContent = 'Simpan Perubahan';
+        byId('admin-user-cancel-edit').hidden = false;
+        setMessage('admin-user-message', `Mengubah akun "${account.username}". Simpan perubahan dengan tombol di atas.`);
+        byId('admin-user-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        byId('admin-new-username').focus();
     }
 
     async function signIn(username, password) {
-        if (!authClient || !authClient.auth) {
-            throw new Error('Layanan autentikasi belum siap. Tunggu sebentar lalu coba lagi.');
+        if (LOCAL_AUTH_MODE) {
+            const result = await accountApi('login', { username, password });
+            loginAccount(result.account);
+            return;
         }
         const email = `${username.trim().toLowerCase()}@accounts.eastregional.invalid`;
-        const { error } = await authClient.auth.signInWithPassword({ email, password });
+        const { error } = await getAuthClient().auth.signInWithPassword({ email, password });
         if (error) throw new Error('Username atau password salah.');
         const result = await accountApi('me');
         loginAccount(result.account);
@@ -290,7 +358,16 @@
 
         byId('auth-logout').addEventListener('click', async () => {
             setProfileMenuOpen(false);
-            const { error } = await authClient.auth.signOut();
+            if (LOCAL_AUTH_MODE) {
+                try {
+                    await accountApi('logout');
+                    showLogin();
+                } catch (error) {
+                    setMessage('auth-login-message', getErrorMessage(error, 'Logout gagal. Silakan coba lagi.'));
+                }
+                return;
+            }
+            const { error } = await getAuthClient().auth.signOut();
             if (error) {
                 console.error('[AUTH] Logout gagal:', error);
                 setMessage('auth-login-message', 'Logout gagal. Silakan coba lagi.');
@@ -343,6 +420,7 @@
             if (activeAccount && activeAccount.role === 'admin') {
                 setMessage('admin-user-message', '');
                 try {
+                    resetAccountEditor();
                     await refreshAccounts();
                     byId('user-management-modal').hidden = false;
                     byId('admin-new-username').focus();
@@ -359,111 +437,147 @@
                 byId('user-management-modal').hidden = true;
             }
         });
+        byId('admin-user-cancel-edit').addEventListener('click', resetAccountEditor);
+        byId('auth-account-list').addEventListener('click', async event => {
+            const button = event.target instanceof Element
+                ? event.target.closest('button[data-account-action]')
+                : null;
+            if (!button || button.disabled) return;
 
-        byId('admin-user-form').addEventListener('submit', async event => {
-            event.preventDefault();
-            const button = byId('admin-user-submit');
-            const wasEditing = Boolean(editingAccountId);
-            const wasEditingOwnAccount = editingOwnAccount;
-            const username = byId('admin-new-username').value;
-            const role = byId('admin-new-role').value;
-            const password = byId('admin-new-password').value;
+            const userId = button.dataset.userId;
+            if (!userId) {
+                setMessage(
+                    'admin-user-message',
+                    'ID akun tidak tersedia dari server. Deploy ulang Supabase Edge Function account-api.'
+                );
+                return;
+            }
+            const account = listedAccounts.find(item => item.user_id === userId);
+            if (!account) {
+                setMessage('admin-user-message', 'Data akun sudah berubah. Tutup lalu buka kembali Kelola Akun.');
+                return;
+            }
+            if (button.dataset.accountAction === 'edit') {
+                editAccount(account);
+                return;
+            }
+            if (button.dataset.accountAction !== 'delete') return;
+            const isActiveAccount = activeAccount && account.user_id === activeAccount.userId;
+            const confirmation = isActiveAccount
+                ? `Hapus akun yang sedang digunakan, "${account.username}"? Anda akan keluar setelah akun dihapus.`
+                : `Hapus akun "${account.username}"? Tindakan ini tidak dapat dibatalkan.`;
+            if (!window.confirm(confirmation)) return;
+
             button.disabled = true;
             setMessage('admin-user-message', '');
             try {
-                if (wasEditing) {
-                    await accountApi('update', {
-                        userId: editingAccountId,
-                        username,
-                        password,
-                        role
-                    });
-                    if (wasEditingOwnAccount && activeAccount) {
-                        activeAccount.username = username.trim();
-                        sessionStorage.setItem(SESSION_LABEL, activeAccount.username);
-                        byId('auth-session-label').textContent =
-                            `${activeAccount.username} ${activeAccount.role === 'admin' ? 'Admin' : 'User'}`;
+                await accountApi('delete', { userId: account.user_id });
+                if (isActiveAccount) {
+                    try {
+                        if (LOCAL_AUTH_MODE) {
+                            await accountApi('logout');
+                        } else {
+                            const { error } = await getAuthClient().auth.signOut({ scope: 'local' });
+                            if (error) console.error('[AUTH] Sesi lokal gagal dihapus setelah akun dihapus:', error);
+                        }
+                    } catch (error) {
+                        console.error('[AUTH] Sesi lokal gagal dihapus setelah akun dihapus:', error);
                     }
-                    resetAccountForm();
-                    setMessage('admin-user-message', 'Akun bersama berhasil diperbarui.');
-                } else {
-                    await accountApi('create', { username, password, role });
-                    resetAccountForm();
-                    setMessage('admin-user-message', 'Akun bersama berhasil ditambahkan.');
+                    showLogin();
+                    setMessage('auth-login-message', `Akun "${account.username}" berhasil dihapus.`);
+                    return;
                 }
-            } catch (error) {
-                setMessage(
-                    'admin-user-message',
-                    getErrorMessage(error, wasEditing ? 'Akun gagal diperbarui.' : 'Akun gagal ditambahkan.')
+                if (editingAccountId === account.user_id) resetAccountEditor();
+                await refreshAfterAccountChange(
+                    `Akun "${account.username}" berhasil dihapus.`,
+                    'Daftar akun gagal diperbarui.'
                 );
+            } catch (error) {
+                setMessage('admin-user-message', getErrorMessage(error, 'Akun gagal dihapus.'));
+            } finally {
                 button.disabled = false;
-                return;
             }
-
-            try {
-                await refreshAccounts();
-            } catch (error) {
-                console.error('[AUTH] Perubahan berhasil, tetapi daftar akun gagal dimuat:', error);
-                setMessage(
-                    'admin-user-message',
-                    `Perubahan berhasil, tetapi daftar akun gagal dimuat: ${getErrorMessage(error, 'coba muat ulang daftar.')}`
-                );
-            }
-            button.disabled = false;
         });
-        byId('admin-user-cancel-edit').addEventListener('click', resetAccountForm);
-    }
 
-    async function deleteManagedAccount(account, button) {
-        if (!activeAccount || activeAccount.role !== 'admin') return;
-        if (!window.confirm(`Hapus akun "${account.username}"? Tindakan ini tidak dapat dibatalkan.`)) return;
-
-        button.disabled = true;
-        setMessage('admin-user-message', '');
-        try {
-            await accountApi('delete', { userId: account.user_id });
-            if (editingAccountId === account.user_id) resetAccountForm();
-        } catch (error) {
-            setMessage('admin-user-message', getErrorMessage(error, 'Akun gagal dihapus.'));
-            button.disabled = false;
-            return;
-        }
-
-        try {
-            await refreshAccounts();
-            setMessage('admin-user-message', `Akun "${account.username}" berhasil dihapus.`);
-        } catch (error) {
-            console.error('[AUTH] Akun berhasil dihapus, tetapi daftar gagal dimuat:', error);
-            setMessage(
-                'admin-user-message',
-                `Akun berhasil dihapus, tetapi daftar gagal dimuat: ${getErrorMessage(error, 'coba muat ulang daftar.')}`
-            );
-        }
-        button.disabled = false;
-    }
-
-    function loadSupabaseLibrary() {
-        if (window.supabase && typeof window.supabase.createClient === 'function') {
-            return Promise.resolve();
-        }
-
-        return new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://unpkg.com/@supabase/supabase-js@2.119.2/dist/umd/supabase.js';
-            script.onload = () => {
-                if (window.supabase && typeof window.supabase.createClient === 'function') {
-                    resolve();
-                } else {
-                    reject(new Error('Library Supabase tidak menyediakan createClient.'));
+        byId('admin-user-form').addEventListener('submit', async event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const button = byId('admin-user-submit');
+            button.disabled = true;
+            setMessage('admin-user-message', '');
+            try {
+                const action = editingAccountId ? 'update' : 'create';
+                const values = {
+                    username: byId('admin-new-username').value,
+                    password: byId('admin-new-password').value,
+                    role: byId('admin-new-role').value
+                };
+                if (editingAccountId) values.userId = editingAccountId;
+                const result = await accountApi(action, values);
+                const successMessage = editingAccountId
+                    ? 'Akun berhasil diperbarui.'
+                    : 'Akun bersama berhasil ditambahkan.';
+                const updatedActiveAccount = result.account &&
+                    result.account.user_id === activeAccount.userId;
+                resetAccountEditor();
+                if (updatedActiveAccount) {
+                    activeAccount = {
+                        userId: result.account.user_id,
+                        username: result.account.username,
+                        role: result.account.role
+                    };
+                    sessionStorage.setItem(SESSION_LABEL, activeAccount.username);
+                    byId('auth-session-label').textContent =
+                        `${activeAccount.username} ${activeAccount.role === 'admin' ? 'Admin' : 'User'}`;
+                    byId('auth-manage-users').hidden = activeAccount.role !== 'admin';
+                    if (activeAccount.role !== 'admin') {
+                        byId('user-management-modal').hidden = true;
+                        setMessage('admin-user-message', successMessage);
+                        return;
+                    }
                 }
-            };
-            script.onerror = () => reject(new Error('Library Supabase gagal dimuat dari CDN.'));
-            document.head.appendChild(script);
+                await refreshAfterAccountChange(successMessage, 'Daftar akun gagal diperbarui.');
+            } catch (error) {
+                setMessage('admin-user-message', getErrorMessage(error, 'Akun gagal disimpan.'));
+            } finally {
+                button.disabled = false;
+            }
         });
     }
 
     async function initialize() {
         bindEvents();
+        if (LOCAL_AUTH_MODE) {
+            if (window.location.protocol === 'file:') {
+                const message = 'Buka aplikasi melalui URL Laragon, misalnya http://localhost/AND/, bukan file://.';
+                byId('auth-subtitle').textContent = message;
+                setMessage('auth-login-message', message);
+                byId('auth-login-view').hidden = false;
+                return;
+            }
+            const setupKey = byId('auth-setup-key');
+            setupKey.hidden = true;
+            setupKey.previousElementSibling.hidden = true;
+            setupKey.required = false;
+            try {
+                const status = await accountApi('status');
+                if (status.account) {
+                    loginAccount(status.account);
+                } else if (status.hasAccounts) {
+                    byId('auth-login-view').hidden = false;
+                } else {
+                    showSetup();
+                }
+            } catch (error) {
+                const message = getErrorMessage(error, 'Layanan akun lokal gagal dimuat.');
+                byId('auth-subtitle').textContent = message;
+                setMessage('auth-login-message', message);
+                byId('auth-login-view').hidden = false;
+                console.error('[AUTH] Inisialisasi autentikasi lokal gagal:', error);
+            }
+            return;
+        }
+
         const config = window.EAST_REGIONAL_SUPABASE;
         if (!config || !config.url || !config.anonKey ||
             config.url.includes('YOUR-PROJECT') || config.anonKey.includes('YOUR-ANON-KEY')) {
@@ -476,16 +590,15 @@
         }
 
         try {
-            await loadSupabaseLibrary();
+            await loadSupabaseSdk();
             const client = window.supabase.createClient(config.url, config.anonKey, {
                 auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
             });
             if (!client || !client.auth || !client.functions) {
-                throw new Error('Client Supabase tidak valid. Periksa pemuatan library lalu muat ulang halaman.');
+                throw new Error('SDK Supabase tidak menghasilkan client autentikasi yang valid.');
             }
             authClient = client;
-            byId('auth-login-button').disabled = false;
-            const { data: { session }, error } = await authClient.auth.getSession();
+            const { data: { session }, error } = await getAuthClient().auth.getSession();
             if (error) throw error;
             if (session) {
                 try {
@@ -493,7 +606,7 @@
                     loginAccount(result.account);
                     return;
                 } catch (error) {
-                    await authClient.auth.signOut();
+                    await getAuthClient().auth.signOut();
                     console.warn('[AUTH] Sesi sebelumnya tidak berlaku:', error);
                 }
             }

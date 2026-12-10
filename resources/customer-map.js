@@ -7,6 +7,7 @@
 console.log('[CUSTOMER_MAP] loaded version 20261103.4 (FAT/FDT XLSX)');
 
 const DATA_URL = "./data/Data FAT Full.xlsx?v=20261012.1";
+const PROJECT_DATA_URL = "./data/Data%20project.xlsx";
 const ASIANET_SURABAYA_FOCUS = {
     longitude: 112.77226981789323,
     latitude: -7.327167247734099,
@@ -20,11 +21,6 @@ let customers = [];
 let projectRecords = [];
 let filteredProjectRecords = [];
 let projectLayer = null;
-let projectCrudAvailable = false;
-let canManageProjectRecords = false;
-let projectStorageMessage = '';
-let currentProjectSlide = 0;
-let editingProjectId = null;
 const siteValuesCache = new Map();
 const MAX_SITE_DROPDOWN_OPTIONS = 100;
 let customerLayer = null;
@@ -3052,351 +3048,54 @@ function sortProjectMilestones(projects) {
     });
 }
 
-function getProjectSlides() {
-    const now = new Date();
-    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-    return groupProjectsByName(projectRecords).map(group => {
-        const upcomingMilestone = group
-            .filter(project => {
-                const timestamp = getProjectDateTimestamp(project.implementationDate);
-                return timestamp !== null && timestamp >= today;
-            })
-            .sort((first, second) =>
-                getProjectDateTimestamp(first.implementationDate) -
-                getProjectDateTimestamp(second.implementationDate)
-            )[0];
-        return upcomingMilestone ? { project: group[0], milestone: upcomingMilestone } : null;
-    }).filter(Boolean).sort((first, second) =>
-        getProjectDateTimestamp(first.milestone.implementationDate) -
-        getProjectDateTimestamp(second.milestone.implementationDate)
-    );
-}
-
-function renderProjectSlideshow() {
-    const body = document.getElementById('project-slide-body');
-    const count = document.getElementById('project-slide-count');
-    const previous = document.getElementById('project-slide-prev');
-    const next = document.getElementById('project-slide-next');
-    if (!body || !count || !previous || !next) return;
-
-    const slides = getProjectSlides();
-    currentProjectSlide = Math.max(0, Math.min(currentProjectSlide, slides.length - 1));
-    body.replaceChildren();
-    count.textContent = slides.length ? `${currentProjectSlide + 1} / ${slides.length}` : '0 / 0';
-    previous.disabled = slides.length < 2;
-    next.disabled = slides.length < 2;
-    if (!slides.length) {
-        const empty = document.createElement('div');
-        empty.className = 'project-slide-detail';
-        empty.textContent = 'Belum ada project dengan tanggal implementasi mendatang.';
-        body.appendChild(empty);
-        return;
-    }
-
-    const { project, milestone } = slides[currentProjectSlide];
-    const title = document.createElement('h3');
-    title.className = 'project-slide-title';
-    title.textContent = project.name || 'Project tanpa nama';
-    const location = document.createElement('div');
-    location.className = 'project-slide-detail';
-    location.textContent = [project.city, project.location].filter(Boolean).join(' · ');
-    const date = document.createElement('div');
-    date.className = 'project-slide-detail';
-    date.textContent = [
-        milestone.implementationDate,
-        milestone.workStatus
-    ].filter(Boolean).join(' · ');
-    body.append(title, location, date);
-}
-
-function mapSupabaseProjectRecord(record) {
-    return {
-        id: record.id,
-        sourceKey: record.source_key || '',
-        city: record.city || '',
-        name: record.project_name || '',
-        pic: record.pic || '',
-        location: record.location || '',
-        implementationDate: record.implementation_date || '',
-        workStatus: record.work_status || '',
-        latitude: Number(record.latitude),
-        longitude: Number(record.longitude),
-        rackUrl: record.rack_url || '',
-        documentationUrl: record.documentation_url || '',
-        sortOrder: Number(record.sort_order) || 0
-    };
-}
-
 function renderProjectDataTable() {
     const tbody = document.getElementById('project-data-tbody');
     const count = document.getElementById('project-data-count');
     if (!tbody) return;
 
-    tbody.innerHTML = filteredProjectRecords.length ? filteredProjectRecords.map(project => `
+    const projectGroups = groupProjectsByName(filteredProjectRecords);
+    const totalProjectCount = groupProjectsByName(projectRecords).length;
+    tbody.innerHTML = projectGroups.map(projectGroup => {
+        const project = projectGroup[0];
+        const milestones = sortProjectMilestones(projectGroup);
+        return `
         <tr>
             <td>${escapeHtml(project.city || '-')}</td>
-            <td>${escapeHtml(project.location || '-')}</td>
             <td>${escapeHtml(project.name || '-')}</td>
-            <td>${canManageProjectRecords ? `<div class="project-data-actions">
-                <button type="button" class="project-admin-button" data-project-action="edit" data-project-id="${escapeHtml(project.id || '')}" ${project.id ? '' : 'disabled'}>Ubah</button>
-                <button type="button" class="project-admin-button danger" data-project-action="delete" data-project-id="${escapeHtml(project.id || '')}" ${project.id ? '' : 'disabled'}>Hapus</button>
-            </div>` : '-'}</td>
+            <td>${escapeHtml(project.pic || '-')}</td>
+            <td>${escapeHtml(project.location || '-')}</td>
+            <td>${milestones.map(milestone => `<div>${escapeHtml(milestone.implementationDate || '-')}</div>`).join('')}</td>
+            <td>${milestones.map(milestone => `<div>${escapeHtml(milestone.workStatus || '-')}</div>`).join('')}</td>
+            <td>${projectLinkButton(project.rackUrl, 'Buka Data rack') || '-'}</td>
+            <td>${projectLinkButton(project.documentationUrl, 'Buka Dokumentasi') || '-'}</td>
         </tr>
-    `).join('') : '<tr><td colspan="4">Belum ada data project.</td></tr>';
+    `;
+    }).join('');
 
-    if (count) count.textContent = `${filteredProjectRecords.length} dari ${projectRecords.length} data project`;
+    if (count) count.textContent = `${projectGroups.length} dari ${totalProjectCount} project`;
 }
 
-async function openProjectDataView() {
+function openProjectDataView() {
     const overlay = document.getElementById('project-data-overlay');
     if (!overlay) return;
     renderProjectDataTable();
     overlay.hidden = false;
-    if (window.projectDataMode !== 'supabase') {
-        setProjectDataMessage(
-            'Data Supabase memerlukan sesi autentikasi Supabase. Login lokal Laragon tidak dapat mengakses database online.',
-            'error'
-        );
-        return;
-    }
-
-    setProjectDataMessage('Memuat data project dari Supabase...');
-    try {
-        await reloadProjectRecordsFromSupabase();
-        projectCrudAvailable = true;
-        window.projectDataReady = true;
-        projectStorageMessage = projectRecords.length ? '' : 'Belum ada data project di Supabase.';
-        setProjectStorageNotice(projectStorageMessage);
-        setupProjectDataView();
-        setProjectDataMessage(projectStorageMessage);
-    } catch (error) {
-        console.error('[CUSTOMER_MAP] Gagal memuat ulang data project Supabase:', error);
-        projectCrudAvailable = false;
-        window.projectDataReady = false;
-        projectStorageMessage = `Data project gagal dimuat dari Supabase: ${error.message}`;
-        setProjectStorageNotice(projectStorageMessage);
-        setupProjectDataView();
-        setProjectDataMessage(projectStorageMessage, 'error');
-    }
-}
-
-function setProjectDataMessage(message, kind = '') {
-    const element = document.getElementById('project-data-message');
-    if (!element) return;
-    element.textContent = message;
-    if (kind) element.dataset.kind = kind;
-    else delete element.dataset.kind;
-}
-
-function setProjectStorageNotice(message) {
-    projectStorageMessage = message;
-    ['project-storage-message', 'project-data-notice'].forEach(id => {
-        const element = document.getElementById(id);
-        if (element) element.textContent = message;
-    });
-}
-
-function openProjectEditor(project = null) {
-    if (!canManageProjectRecords) return;
-    const modal = document.getElementById('project-form-modal');
-    const form = document.getElementById('project-editor-form');
-    const title = document.getElementById('project-form-title');
-    if (!modal || !form || !title) return;
-
-    form.reset();
-    editingProjectId = project ? project.id : null;
-    title.textContent = project ? 'Ubah Project' : 'Tambah Project';
-    const values = project || {};
-    ['city', 'name', 'pic', 'location', 'implementationDate', 'workStatus', 'latitude',
-        'longitude', 'rackUrl', 'documentationUrl'].forEach(name => {
-        const input = form.elements.namedItem(name);
-        if (input) input.value = values[name] === undefined || values[name] === null ? '' : String(values[name]);
-    });
-    const formMessage = document.getElementById('project-form-message');
-    if (formMessage) formMessage.textContent = '';
-    modal.hidden = false;
-    form.elements.namedItem('name').focus();
-}
-
-function closeProjectEditor() {
-    const modal = document.getElementById('project-form-modal');
-    const form = document.getElementById('project-editor-form');
-    if (modal) modal.hidden = true;
-    if (form) form.reset();
-    editingProjectId = null;
-}
-
-async function reloadProjectRecordsFromSupabase() {
-    if (typeof window.projectDataApi !== 'function') {
-        throw new Error('Layanan CRUD project belum siap.');
-    }
-    const result = await window.projectDataApi('list');
-    projectRecords = (result.projects || []).map(mapSupabaseProjectRecord);
-    projectCrudAvailable = true;
-    window.projectDataReady = true;
-    filteredProjectRecords = projectRecords.slice();
-    updateProjectFilterOptions();
-    applyProjectFilters();
-    renderProjectSlideshow();
-    renderProjectDataTable();
-}
-
-async function saveProjectEditor(event) {
-    event.preventDefault();
-    if (!canManageProjectRecords) return;
-    const form = document.getElementById('project-editor-form');
-    const submit = document.getElementById('project-form-submit');
-    const formMessage = document.getElementById('project-form-message');
-    if (!form || !submit) return;
-    const getValue = name => form.elements.namedItem(name).value.trim();
-    const project = {
-        city: getValue('city'),
-        name: getValue('name'),
-        pic: getValue('pic'),
-        location: getValue('location'),
-        implementationDate: getValue('implementationDate'),
-        workStatus: getValue('workStatus'),
-        latitude: Number(getValue('latitude')),
-        longitude: Number(getValue('longitude')),
-        rackUrl: getValue('rackUrl'),
-        documentationUrl: getValue('documentationUrl'),
-        sortOrder: editingProjectId
-            ? (projectRecords.find(record => record.id === editingProjectId)?.sortOrder || 0)
-            : projectRecords.length
-    };
-    submit.disabled = true;
-    if (formMessage) formMessage.textContent = '';
-    try {
-        const action = editingProjectId ? 'update' : 'create';
-        const payload = editingProjectId ? { id: editingProjectId, project } : { project };
-        await window.projectDataApi(action, payload);
-        await reloadProjectRecordsFromSupabase();
-        closeProjectEditor();
-        setProjectDataMessage('Data project berhasil disimpan.', 'success');
-    } catch (error) {
-        if (formMessage) formMessage.textContent = error.message || 'Project gagal disimpan.';
-    } finally {
-        submit.disabled = false;
-    }
 }
 
 function setupProjectDataView() {
     const overlay = document.getElementById('project-data-overlay');
     const openButton = document.getElementById('view-project-data-button');
-    const manageButton = document.getElementById('auth-manage-projects');
     const closeButton = document.getElementById('project-data-close');
-    const addButton = document.getElementById('project-add-button');
-    const tbody = document.getElementById('project-data-tbody');
-    const form = document.getElementById('project-editor-form');
-    const cancelButton = document.getElementById('project-form-cancel');
-    const previousSlide = document.getElementById('project-slide-prev');
-    const nextSlide = document.getElementById('project-slide-next');
-
-    canManageProjectRecords = projectCrudAvailable &&
-        window.projectDataMode === 'supabase' &&
-        window.dashboardAccount?.role === 'admin';
-    if (manageButton) {
-        manageButton.hidden = window.dashboardAccount?.role !== 'admin';
-    }
-    if (addButton) addButton.hidden = !canManageProjectRecords;
-    if (!window.dashboardAccount) {
-        if (overlay) overlay.hidden = true;
-        closeProjectEditor();
-    } else if (!canManageProjectRecords) {
-        closeProjectEditor();
-    }
-    if (window.projectDataMode === 'local') {
-        setProjectStorageNotice('Data project Supabase memerlukan sesi autentikasi Supabase; akun lokal Laragon tidak memiliki akses ke database online.');
-    } else if (window.dashboardAccount?.role !== 'admin') {
-        setProjectStorageNotice(projectCrudAvailable
-            ? 'Akun ini dapat melihat project; hanya admin yang dapat mengelola data.'
-            : projectStorageMessage);
-    } else {
-        setProjectStorageNotice(projectStorageMessage);
-    }
 
     if (openButton && !openButton.dataset.projectViewBound) {
         openButton.dataset.projectViewBound = 'true';
         openButton.addEventListener('click', openProjectDataView);
     }
-    if (!window.projectManagementRequestBound) {
-        window.projectManagementRequestBound = true;
-        window.addEventListener('projectmanagementrequest', () => {
-            if (window.dashboardAccount?.role === 'admin') openProjectDataView();
-        });
-    }
     if (closeButton && !closeButton.dataset.projectViewBound) {
         closeButton.dataset.projectViewBound = 'true';
         closeButton.addEventListener('click', () => {
             if (overlay) overlay.hidden = true;
-            closeProjectEditor();
         });
-    }
-    if (addButton && !addButton.dataset.projectViewBound) {
-        addButton.dataset.projectViewBound = 'true';
-        addButton.addEventListener('click', () => openProjectEditor());
-    }
-    if (tbody && !tbody.dataset.projectActionsBound) {
-        tbody.dataset.projectActionsBound = 'true';
-        tbody.addEventListener('click', async event => {
-            const button = event.target.closest('button[data-project-action]');
-            if (!button || !canManageProjectRecords) return;
-            const project = projectRecords.find(record => record.id === button.dataset.projectId);
-            if (!project) return;
-            if (button.dataset.projectAction === 'edit') {
-                openProjectEditor(project);
-                return;
-            }
-            if (button.dataset.projectAction !== 'delete' ||
-                !window.confirm(`Hapus project "${project.name}"?`)) return;
-            button.disabled = true;
-            setProjectDataMessage('Menghapus project...');
-            try {
-                await window.projectDataApi('delete', { id: project.id });
-                await reloadProjectRecordsFromSupabase();
-                setProjectDataMessage('Project berhasil dihapus.', 'success');
-            } catch (error) {
-                setProjectDataMessage(error.message || 'Project gagal dihapus.', 'error');
-                button.disabled = false;
-            }
-        });
-    }
-    if (form && !form.dataset.projectEditorBound) {
-        form.dataset.projectEditorBound = 'true';
-        form.addEventListener('submit', saveProjectEditor);
-    }
-    if (cancelButton && !cancelButton.dataset.projectEditorBound) {
-        cancelButton.dataset.projectEditorBound = 'true';
-        cancelButton.addEventListener('click', closeProjectEditor);
-    }
-    if (previousSlide && !previousSlide.dataset.projectSlideBound) {
-        previousSlide.dataset.projectSlideBound = 'true';
-        previousSlide.addEventListener('click', () => {
-            const slides = getProjectSlides();
-            if (!slides.length) return;
-            currentProjectSlide = (currentProjectSlide - 1 + slides.length) % slides.length;
-            renderProjectSlideshow();
-        });
-    }
-    if (nextSlide && !nextSlide.dataset.projectSlideBound) {
-        nextSlide.dataset.projectSlideBound = 'true';
-        nextSlide.addEventListener('click', () => {
-            const slides = getProjectSlides();
-            if (!slides.length) return;
-            currentProjectSlide = (currentProjectSlide + 1) % slides.length;
-            renderProjectSlideshow();
-        });
-    }
-    const modal = document.getElementById('project-form-modal');
-    if (modal && !modal.dataset.projectEditorBound) {
-        modal.dataset.projectEditorBound = 'true';
-        modal.addEventListener('click', event => {
-            if (event.target === modal) closeProjectEditor();
-        });
-    }
-    if (!window.projectAccessListenerBound) {
-        window.projectAccessListenerBound = true;
-        window.addEventListener('dashboardaccountchange', setupProjectDataView);
     }
 }
 
@@ -3619,45 +3318,65 @@ function setupProjectFilters() {
     applyProjectFilters();
 }
 
-function sortProjectRecords(records) {
-    return records.slice().sort((first, second) => {
+async function loadProjectData() {
+    const buffer = await loadXlsxArrayBuffer(PROJECT_DATA_URL);
+    const workbook = await XLSXLite.read(buffer);
+    const sheetName = (workbook.sheetNames || [])[0];
+    if (!sheetName || !workbook.sheets[sheetName]) {
+        throw new Error('File Data project.xlsx tidak memiliki sheet yang dapat dibaca.');
+    }
+
+    const rows = XLSXLite.sheetToObjects(workbook.sheets[sheetName]);
+    const headers = new Set(Object.keys(rows[0] || {}));
+    const projectNameHeader = headers.has('Nama Project') ? 'Nama Project' : 'Project';
+    const implementationDateHeader = [...headers].find(header =>
+        String(header).trim().toLowerCase() === 'tanggal implementasi'
+    );
+    const requiredHeaders = [projectNameHeader, 'Lokasi Project', 'Latitude', 'Longitude'];
+    const missingHeaders = requiredHeaders.filter(header => !headers.has(header));
+    if (!implementationDateHeader) missingHeaders.push('Tanggal implementasi');
+    if (missingHeaders.length) {
+        throw new Error(`Kolom wajib tidak ditemukan di Data project.xlsx: ${missingHeaders.join(', ')}.`);
+    }
+
+    const parsedProjects = rows.map(row => {
+        const latitude = Number.parseFloat(String(row.Latitude ?? '').replace(',', '.'));
+        const longitude = Number.parseFloat(String(row.Longitude ?? '').replace(',', '.'));
+        return {
+            city: String(row.City ?? '').trim(),
+            name: String(row[projectNameHeader] ?? '').trim(),
+            location: String(row['Lokasi Project'] ?? '').trim(),
+            implementationDate: String(row[implementationDateHeader] ?? '').trim(),
+            pic: String(row['Nama PIC'] ?? '').trim(),
+            workStatus: String(row['Status Pekerjaan'] ?? '').trim(),
+            latitude,
+            longitude,
+            rackUrl: row['Data rack'],
+            documentationUrl: row['Link dokumentasi']
+        };
+    }).filter(project => project.name);
+    const invalidCoordinates = parsedProjects.filter(project =>
+        Number.isFinite(project.latitude) &&
+        Number.isFinite(project.longitude) &&
+        Math.abs(project.latitude) <= 90 &&
+        Math.abs(project.longitude) <= 180
+    );
+    if (invalidCoordinates.length !== parsedProjects.length) {
+        throw new Error(`${parsedProjects.length - invalidCoordinates.length} project memiliki koordinat yang tidak valid di Data project.xlsx.`);
+    }
+    projectRecords = invalidCoordinates.sort((first, second) => {
         const firstDate = getProjectDateTimestamp(first.implementationDate);
         const secondDate = getProjectDateTimestamp(second.implementationDate);
         if (firstDate === null) return secondDate === null ? 0 : 1;
         if (secondDate === null) return -1;
-        if (firstDate !== secondDate) return secondDate - firstDate;
-        return (first.sortOrder || 0) - (second.sortOrder || 0);
+        return secondDate - firstDate;
     });
-}
 
-async function loadProjectData() {
-    let records = [];
-    window.projectDataReady = false;
-    if (window.projectDataMode === 'supabase' && typeof window.projectDataApi === 'function') {
-        try {
-            const result = await window.projectDataApi('list');
-            records = (result.projects || []).map(mapSupabaseProjectRecord);
-            projectCrudAvailable = true;
-            window.projectDataReady = true;
-            projectStorageMessage = records.length
-                ? ''
-                : 'Belum ada data project di Supabase.';
-        } catch (error) {
-            console.error('[CUSTOMER_MAP] Project Supabase tidak dapat dimuat:', error);
-            projectCrudAvailable = false;
-            projectStorageMessage = `Data project gagal dimuat dari Supabase: ${error.message}`;
-        }
-    } else {
-        projectCrudAvailable = false;
-        projectStorageMessage = 'Data project hanya dimuat dari Supabase. Buka situs dengan autentikasi Supabase untuk melihat dan mengelola data.';
+    if (projectRecords.length === 0) {
+        throw new Error('Tidak ada baris project dengan nama dan koordinat yang valid.');
     }
 
-    projectRecords = sortProjectRecords(records);
     filteredProjectRecords = projectRecords.slice();
-    currentProjectSlide = 0;
-    setProjectStorageNotice(projectStorageMessage);
-    setupProjectDataView();
-    renderProjectSlideshow();
     const features = createProjectFeatures(filteredProjectRecords);
 
     if (projectLayer) map.removeLayer(projectLayer);
@@ -3698,14 +3417,11 @@ async function loadProjectData() {
     projectLayer.set('interactive', false);
     map.addLayer(projectLayer);
     setupProjectFilters();
-    if (features.length > 0) {
-        map.getView().fit(projectLayer.getSource().getExtent(), {
-            padding: [100, 40, 100, 365],
-            maxZoom: 16,
-            duration: 0
-        });
-    }
-    renderProjectDataTable();
+    map.getView().fit(projectLayer.getSource().getExtent(), {
+        padding: [100, 40, 100, 365],
+        maxZoom: 16,
+        duration: 0
+    });
     console.log(`[CUSTOMER_MAP] Loaded ${projectRecords.length} project row(s) at ${features.length} map location(s).`);
 }
 

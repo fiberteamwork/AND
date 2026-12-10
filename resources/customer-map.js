@@ -21,12 +21,6 @@ let customers = [];
 let projectRecords = [];
 let filteredProjectRecords = [];
 let projectLayer = null;
-let projectRunningRecords = [];
-let projectRunningEditingId = null;
-let projectRunningToastTimer = null;
-let projectRunningSlideshowIndex = 0;
-let projectRunningSlideshowTimer = null;
-let projectRunningSlideshowPaused = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 const siteValuesCache = new Map();
 const MAX_SITE_DROPDOWN_OPTIONS = 100;
 let customerLayer = null;
@@ -3059,17 +3053,9 @@ function renderProjectDataTable() {
     const count = document.getElementById('project-data-count');
     if (!tbody) return;
 
-    const cityQuery = normalize(document.getElementById('project-data-search-city')?.value || '').toLowerCase();
-    const locationQuery = normalize(document.getElementById('project-data-search-location')?.value || '').toLowerCase();
-    const records = cityQuery || locationQuery
-        ? filteredProjectRecords.filter(project =>
-            normalize(project.city).toLowerCase().includes(cityQuery) &&
-            normalize(project.location).toLowerCase().includes(locationQuery)
-        )
-        : filteredProjectRecords;
-    const projectGroups = groupProjectsByName(records);
+    const projectGroups = groupProjectsByName(filteredProjectRecords);
     const totalProjectCount = groupProjectsByName(projectRecords).length;
-    tbody.innerHTML = projectGroups.length ? projectGroups.map(projectGroup => {
+    tbody.innerHTML = projectGroups.map(projectGroup => {
         const project = projectGroup[0];
         const milestones = sortProjectMilestones(projectGroup);
         return `
@@ -3084,7 +3070,7 @@ function renderProjectDataTable() {
             <td>${projectLinkButton(project.documentationUrl, 'Buka Dokumentasi') || '-'}</td>
         </tr>
     `;
-    }).join('') : '<tr><td colspan="8" style="text-align:center; padding:16px;">Tidak ada project yang cocok.</td></tr>';
+    }).join('');
 
     if (count) count.textContent = `${projectGroups.length} dari ${totalProjectCount} project`;
 }
@@ -3100,329 +3086,17 @@ function setupProjectDataView() {
     const overlay = document.getElementById('project-data-overlay');
     const openButton = document.getElementById('view-project-data-button');
     const closeButton = document.getElementById('project-data-close');
-    const searchInputs = [
-        document.getElementById('project-data-search-city'),
-        document.getElementById('project-data-search-location')
-    ].filter(Boolean);
 
     if (openButton && !openButton.dataset.projectViewBound) {
         openButton.dataset.projectViewBound = 'true';
         openButton.addEventListener('click', openProjectDataView);
     }
-    searchInputs.forEach(searchInput => {
-        if (searchInput.dataset.projectViewBound) return;
-        searchInput.dataset.projectViewBound = 'true';
-        searchInput.addEventListener('input', renderProjectDataTable);
-    });
     if (closeButton && !closeButton.dataset.projectViewBound) {
         closeButton.dataset.projectViewBound = 'true';
         closeButton.addEventListener('click', () => {
             if (overlay) overlay.hidden = true;
         });
     }
-    setupProjectRunningModal();
-}
-
-function isProjectRunningAdmin() {
-    return window.dashboardActiveAccount?.role === 'admin';
-}
-
-function showProjectRunningToast(message, type = 'success') {
-    const toast = document.getElementById('project-running-toast');
-    if (!toast) return;
-    window.clearTimeout(projectRunningToastTimer);
-    toast.textContent = message;
-    toast.dataset.type = type;
-    toast.hidden = false;
-    projectRunningToastTimer = window.setTimeout(() => {
-        toast.hidden = true;
-    }, type === 'error' ? 7000 : 4000);
-}
-
-function renderProjectRunningSlideshow() {
-    const slideshow = document.getElementById('project-running-slideshow');
-    const name = document.getElementById('project-running-slide-name');
-    const city = document.getElementById('project-running-slide-city');
-    const location = document.getElementById('project-running-slide-location');
-    const count = document.getElementById('project-running-slide-count');
-    const previous = document.getElementById('project-running-slide-previous');
-    const pause = document.getElementById('project-running-slide-pause');
-    const next = document.getElementById('project-running-slide-next');
-    if (!slideshow || !name || !city || !location || !count || !previous || !pause || !next) return;
-
-    const total = projectRunningRecords.length;
-    if (!total) {
-        slideshow.hidden = true;
-        window.clearInterval(projectRunningSlideshowTimer);
-        projectRunningSlideshowTimer = null;
-        return;
-    }
-
-    projectRunningSlideshowIndex %= total;
-    const project = projectRunningRecords[projectRunningSlideshowIndex];
-    name.textContent = project.name || 'Project tanpa nama';
-    city.textContent = project.city || '-';
-    location.textContent = project.location || '-';
-    count.textContent = `${projectRunningSlideshowIndex + 1} / ${total}`;
-    slideshow.hidden = false;
-
-    const hasMultipleProjects = total > 1;
-    previous.hidden = !hasMultipleProjects;
-    pause.hidden = !hasMultipleProjects;
-    next.hidden = !hasMultipleProjects;
-    pause.textContent = projectRunningSlideshowPaused ? 'Putar' : 'Jeda';
-    pause.setAttribute('aria-pressed', String(projectRunningSlideshowPaused));
-    pause.setAttribute(
-        'aria-label',
-        projectRunningSlideshowPaused ? 'Putar slideshow project' : 'Jeda slideshow project'
-    );
-
-    if (hasMultipleProjects && !projectRunningSlideshowPaused && !projectRunningSlideshowTimer) {
-        projectRunningSlideshowTimer = window.setInterval(() => {
-            projectRunningSlideshowIndex = (projectRunningSlideshowIndex + 1) % projectRunningRecords.length;
-            renderProjectRunningSlideshow();
-        }, 6000);
-    } else if ((!hasMultipleProjects || projectRunningSlideshowPaused) && projectRunningSlideshowTimer) {
-        window.clearInterval(projectRunningSlideshowTimer);
-        projectRunningSlideshowTimer = null;
-    }
-}
-
-function renderProjectRunningTable() {
-    const tbody = document.getElementById('project-running-tbody');
-    const count = document.getElementById('project-running-count');
-    const admin = isProjectRunningAdmin();
-    if (!tbody) return;
-
-    tbody.innerHTML = projectRunningRecords.length
-        ? projectRunningRecords.map(project => `
-            <tr>
-                <td>${escapeHtml(project.city)}</td>
-                <td>${escapeHtml(project.location)}</td>
-                <td>${escapeHtml(project.name)}</td>
-                ${admin ? `<td><div class="project-running-actions">
-                    <button class="project-running-edit" type="button" data-action="edit" data-project-id="${escapeHtml(project.id)}">Ubah</button>
-                    <button class="project-running-delete" type="button" data-action="delete" data-project-id="${escapeHtml(project.id)}">Hapus</button>
-                </div></td>` : ''}
-            </tr>
-        `).join('')
-        : `<tr><td colspan="${admin ? 4 : 3}" style="color:#64748b; text-align:center;">Belum ada project berjalan.</td></tr>`;
-    if (count) count.textContent = `${projectRunningRecords.length} project berjalan`;
-}
-
-async function loadProjectRunningRecords() {
-    const client = window.dashboardSupabaseClient;
-    if (!client || typeof client.from !== 'function') {
-        throw new Error('Sesi Supabase tidak tersedia. Silakan masuk kembali.');
-    }
-
-    const { data, error } = await client
-        .from('projects_berjalan')
-        .select('id, city, location, name, created_at')
-        .order('created_at', { ascending: false });
-    if (error) throw error;
-
-    projectRunningRecords = data || [];
-    renderProjectRunningTable();
-    renderProjectRunningSlideshow();
-}
-
-function setProjectRunningFormOpen(open, project = null) {
-    if (open && !isProjectRunningAdmin()) return;
-    const form = document.getElementById('project-running-form');
-    const title = document.getElementById('project-running-title');
-    if (!form) return;
-
-    form.reset();
-    projectRunningEditingId = project ? project.id : null;
-    form.hidden = !open;
-    if (project) {
-        document.getElementById('project-running-city').value = project.city;
-        document.getElementById('project-running-location').value = project.location;
-        document.getElementById('project-running-name').value = project.name;
-    }
-    if (title) title.textContent = project ? 'Ubah Project Berjalan' : 'Project Berjalan';
-    if (open) document.getElementById('project-running-city').focus();
-}
-
-async function openProjectRunningModal() {
-    if (!isProjectRunningAdmin()) return;
-    const modal = document.getElementById('project-running-modal');
-    if (!modal) return;
-    modal.hidden = false;
-    document.getElementById('project-running-add').hidden = !isProjectRunningAdmin();
-    document.getElementById('project-running-actions-heading').hidden = !isProjectRunningAdmin();
-    setProjectRunningFormOpen(false);
-    renderProjectRunningTable();
-    try {
-        await loadProjectRunningRecords();
-    } catch (error) {
-        console.error('[PROJECT_RUNNING] Gagal memuat project:', error);
-        showProjectRunningToast(`Daftar project gagal dimuat: ${error.message}`, 'error');
-    }
-}
-
-async function saveProjectRunning(event) {
-    event.preventDefault();
-    if (!isProjectRunningAdmin()) {
-        showProjectRunningToast('Hanya admin yang dapat mengubah project berjalan.', 'error');
-        return;
-    }
-
-    const form = event.currentTarget;
-    const submit = document.getElementById('project-running-submit');
-    const payload = {
-        city: document.getElementById('project-running-city').value.trim(),
-        location: document.getElementById('project-running-location').value.trim(),
-        name: document.getElementById('project-running-name').value.trim()
-    };
-    if (Object.values(payload).some(value => !value)) {
-        showProjectRunningToast('Kota, lokasi project, dan nama project wajib diisi.', 'error');
-        return;
-    }
-
-    submit.disabled = true;
-    let successMessage;
-    try {
-        const client = window.dashboardSupabaseClient;
-        if (!client) throw new Error('Sesi Supabase tidak tersedia. Silakan masuk kembali.');
-        if (projectRunningEditingId) {
-            const { data, error } = await client
-                .from('projects_berjalan')
-                .update(payload)
-                .eq('id', projectRunningEditingId)
-                .select('id')
-                .maybeSingle();
-            if (error) throw error;
-            if (!data) throw new Error('Project tidak ditemukan atau Anda tidak memiliki izin untuk mengubahnya.');
-            successMessage = 'Project berjalan berhasil diperbarui.';
-        } else {
-            const { error } = await client
-                .from('projects_berjalan')
-                .insert(payload);
-            if (error) throw error;
-            successMessage = 'Project berjalan berhasil ditambahkan.';
-        }
-    } catch (error) {
-        console.error('[PROJECT_RUNNING] Gagal menyimpan project:', error);
-        showProjectRunningToast(`Project gagal disimpan: ${error.message}`, 'error');
-        submit.disabled = false;
-        return;
-    }
-
-    form.reset();
-    setProjectRunningFormOpen(false);
-    try {
-        await loadProjectRunningRecords();
-        showProjectRunningToast(successMessage);
-    } catch (error) {
-        console.error('[PROJECT_RUNNING] Project tersimpan, tetapi daftar gagal diperbarui:', error);
-        showProjectRunningToast(`Project tersimpan, tetapi daftar gagal diperbarui: ${error.message}`, 'error');
-    } finally {
-        submit.disabled = false;
-    }
-}
-
-async function deleteProjectRunning(id) {
-    if (!isProjectRunningAdmin()) {
-        showProjectRunningToast('Hanya admin yang dapat menghapus project berjalan.', 'error');
-        return;
-    }
-    if (!window.confirm('Hapus project berjalan ini?')) return;
-
-    try {
-        const client = window.dashboardSupabaseClient;
-        if (!client) throw new Error('Sesi Supabase tidak tersedia. Silakan masuk kembali.');
-        const { data, error } = await client
-            .from('projects_berjalan')
-            .delete()
-            .eq('id', id)
-            .select('id')
-            .maybeSingle();
-        if (error) throw error;
-        if (!data) throw new Error('Project tidak ditemukan atau Anda tidak memiliki izin untuk menghapusnya.');
-    } catch (error) {
-        console.error('[PROJECT_RUNNING] Gagal menghapus project:', error);
-        showProjectRunningToast(`Project gagal dihapus: ${error.message}`, 'error');
-        return;
-    }
-
-    try {
-        await loadProjectRunningRecords();
-        showProjectRunningToast('Project berjalan berhasil dihapus.');
-    } catch (error) {
-        console.error('[PROJECT_RUNNING] Project terhapus, tetapi daftar gagal diperbarui:', error);
-        showProjectRunningToast(`Project terhapus, tetapi daftar gagal diperbarui: ${error.message}`, 'error');
-    }
-}
-
-function setupProjectRunningModal() {
-    const modal = document.getElementById('project-running-modal');
-    const openButton = document.getElementById('auth-project-running');
-    if (!modal || !openButton || modal.dataset.projectRunningBound) return;
-    modal.dataset.projectRunningBound = 'true';
-
-    openButton.addEventListener('click', () => {
-        if (!isProjectRunningAdmin()) return;
-        document.getElementById('auth-profile-dropdown').hidden = true;
-        document.getElementById('auth-profile-toggle').setAttribute('aria-expanded', 'false');
-        openProjectRunningModal();
-    });
-    document.getElementById('project-running-close').addEventListener('click', () => {
-        modal.hidden = true;
-        setProjectRunningFormOpen(false);
-    });
-    modal.addEventListener('click', event => {
-        if (event.target === modal) {
-            modal.hidden = true;
-            setProjectRunningFormOpen(false);
-        }
-    });
-    document.getElementById('project-running-add').addEventListener('click', () => {
-        setProjectRunningFormOpen(true);
-    });
-    document.getElementById('project-running-cancel').addEventListener('click', () => {
-        setProjectRunningFormOpen(false);
-    });
-    document.getElementById('project-running-form').addEventListener('submit', saveProjectRunning);
-    document.getElementById('project-running-slide-previous').addEventListener('click', () => {
-        projectRunningSlideshowIndex =
-            (projectRunningSlideshowIndex + projectRunningRecords.length - 1) % projectRunningRecords.length;
-        renderProjectRunningSlideshow();
-    });
-    document.getElementById('project-running-slide-next').addEventListener('click', () => {
-        projectRunningSlideshowIndex = (projectRunningSlideshowIndex + 1) % projectRunningRecords.length;
-        renderProjectRunningSlideshow();
-    });
-    document.getElementById('project-running-slide-pause').addEventListener('click', () => {
-        projectRunningSlideshowPaused = !projectRunningSlideshowPaused;
-        renderProjectRunningSlideshow();
-    });
-    document.getElementById('project-running-tbody').addEventListener('click', event => {
-        const button = event.target.closest('button[data-action][data-project-id]');
-        if (!button || !isProjectRunningAdmin()) return;
-        const project = projectRunningRecords.find(record => record.id === button.dataset.projectId);
-        if (!project) {
-            showProjectRunningToast('Project tidak ditemukan. Muat ulang daftar project.', 'error');
-        } else if (button.dataset.action === 'edit') {
-            setProjectRunningFormOpen(true, project);
-        } else if (button.dataset.action === 'delete') {
-            deleteProjectRunning(project.id);
-        }
-    });
-    document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || modal.hidden) return;
-        if (!document.getElementById('project-running-form').hidden) {
-            setProjectRunningFormOpen(false);
-        } else {
-            modal.hidden = true;
-        }
-    });
-
-    loadProjectRunningRecords().catch(error => {
-        console.error('[PROJECT_RUNNING] Gagal memuat notifikasi project:', error);
-        showProjectRunningToast(`Notifikasi project gagal dimuat: ${error.message}`, 'error');
-    });
 }
 
 function getProjectDateTimestamp(value) {
@@ -3870,7 +3544,6 @@ Number.isFinite(customer.longitude)
     };
     const isFdt = String(customer.dataType || '').toUpperCase() === 'FDT';
     const markerDetails = [
-        ['CITY', getRawValue('CITY') || customer.city],
         ['PROVINCE', getRawValue('PROVINCE')],
         ['SITE ID', getRawValue('SITE ID') || customer.siteId],
         ['IOH BUSINESS AREA', getRawValue('IOH BUSINESS AREA')],
@@ -4181,46 +3854,6 @@ function setupGeolocateControl() {
 
 
 
-function showPolygonPopup(feature) {
-    try {
-        const popup = document.getElementById('popup-content');
-        if (!popup) return;
-        // Try to compute interior coordinate for positioning
-        let pos = getFeatureInteriorCoordinate(feature);
-        if (!pos) {
-            const geom = feature.getGeometry && feature.getGeometry();
-            if (geom) {
-                try {
-                    const center = ol.extent.getCenter(geom.getExtent());
-                    const maybe = maybeLonLat(center);
-                    if (maybe) pos = { latitude: maybe.latitude, longitude: maybe.longitude };
-                } catch (e) {}
-            }
-        }
-
-        const ward = feature.get('Ward') || feature.get('WARD') || feature.get('ward') || '';
-        const district = feature.get('District') || feature.get('DISTRICT') || feature.get('district') || '';
-        const city = feature.get('City') || feature.get('CITY') || feature.get('city') || '';
-
-        popup.innerHTML = `
-            <div class="customer-popup">
-                <table>
-                    <tr><td>Ward</td><td>${escapeHtml(ward)}</td></tr>
-                    <tr><td>District</td><td>${escapeHtml(district)}</td></tr>
-                    <tr><td>City</td><td>${escapeHtml(city)}</td></tr>
-                </table>
-            </div>
-        `;
-
-        try {
-            if (typeof container !== 'undefined') container.style.display = 'block';
-            if (typeof overlayPopup !== 'undefined' && pos) {
-                overlayPopup.setPosition(ol.proj.fromLonLat([pos.longitude, pos.latitude]));
-            }
-        } catch (e) { console.warn('showPolygonPopup overlay error', e); }
-    } catch (e) { console.warn('showPolygonPopup error', e); }
-}
-
 function getEditedCustomers() {
     try {
         if (!Array.isArray(customers)) return [];
@@ -4321,22 +3954,6 @@ function setupMapClick() {
             try { if (h.feature && h.feature.get && h.feature.get('customer')) { chosen = h.feature; break; } } catch(e){}
         }
 
-        // If no customer found, prefer ward/district polygon features
-        if (!chosen) {
-            for (const h of hits) {
-                try {
-                    const f = h.feature;
-                    if (!f || !f.get) continue;
-                    const hasWard = f.get('Ward') || f.get('WARD') || f.get('ward');
-                    const hasDistrict = f.get('District') || f.get('DISTRICT') || f.get('district');
-                    if (hasWard || hasDistrict) { chosen = f; break; }
-                } catch(e) {}
-            }
-        }
-
-        // fallback to first hit
-        if (!chosen) chosen = hits[0].feature;
-
         if (!chosen) return;
 
         // Show the popup that matches the selected marker type.
@@ -4347,8 +3964,6 @@ function setupMapClick() {
                 showProjectPopup(chosen);
             } else if (customer) {
                 showCustomerPopup(customer, chosen);
-            } else {
-                showPolygonPopup(chosen);
             }
         } catch (e) { console.warn('setupMapClick handler error', e); }
 
@@ -6306,6 +5921,9 @@ async function waitForLayersReady(timeout = 3000, interval = 5) {
 async function startProjectMap() {
     const loadingStatus = document.getElementById('map-loading');
     try {
+        if (typeof window.loadKmzLayers === 'function') {
+            await window.loadKmzLayers();
+        }
         setupFilters();
         setupDashboard();
         setupProjectDataView();
@@ -6323,6 +5941,9 @@ async function startProjectMap() {
 async function startCustomerMap() {
     if (window.dashboardAuthReady) {
         await window.dashboardAuthReady;
+    }
+    if (window.mapApplicationReady) {
+        await window.mapApplicationReady;
     }
 
     const start = Date.now();

@@ -35,7 +35,7 @@
             'resources/kmz-layers.js?v=20261210.7',
             'resources/Autolinker.min.js',
             'resources/qgis2web.js?v=20261210.4',
-            'resources/customer-map.js?v=20261210.3'
+            'resources/customer-map.js?v=20261210.4'
         ];
 
         const loadingMessage = byId('map-loading-message');

@@ -1552,27 +1552,36 @@ body:not(.auth-ready) #project-running-modal {
     </div>
 </div>
 
-<section id="project-data-overlay" class="project-data-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="project-data-title">
+<section id="project-data-overlay" class="project-data-overlay" hidden aria-labelledby="project-data-title">
     <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
         <div>
-            <h2 id="project-data-title" style="margin:0; font-size:20px;">Project Berjalan</h2>
+            <h2 id="project-data-title" style="margin:0; font-size:20px;">Data Project</h2>
             <div id="project-data-count" style="margin-top:4px; color:#555; font-size:13px;"></div>
         </div>
-        <div class="project-data-actions">
-            <button id="project-add-button" type="button" class="project-admin-button">Tambah Project</button>
-            <button id="project-data-close" type="button" class="btn btn-danger">X Tutup</button>
+        <button id="project-data-close" type="button" class="btn btn-danger">X Tutup</button>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        <div style="flex:1 1 220px;">
+            <label for="project-data-search-city" style="display:block; margin-bottom:4px; font-size:13px;"><b>Cari Kota</b></label>
+            <input id="project-data-search-city" type="search" placeholder="Ketik nama kota..." style="width:100%; padding:8px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box;" />
+        </div>
+        <div style="flex:1 1 220px;">
+            <label for="project-data-search-location" style="display:block; margin-bottom:4px; font-size:13px;"><b>Cari Lokasi Project</b></label>
+            <input id="project-data-search-location" type="search" placeholder="Ketik Lokasi Project..." style="width:100%; padding:8px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box;" />
         </div>
     </div>
-    <div id="project-data-notice" class="project-data-notice" role="status" aria-live="polite"></div>
-    <div id="project-data-message" class="project-data-message" role="status" aria-live="polite"></div>
     <div class="project-data-table-wrapper">
         <table class="project-data-table">
             <thead>
                 <tr>
                     <th>Kota</th>
-                    <th>Lokasi Project</th>
                     <th>Nama Project</th>
-                    <th>Aksi</th>
+                    <th>Nama PIC</th>
+                    <th>Lokasi Project</th>
+                    <th>Tanggal implementasi</th>
+                    <th>Status Pekerjaan</th>
+                    <th>Data rack</th>
+                    <th>Link dokumentasi</th>
                 </tr>
             </thead>
             <tbody id="project-data-tbody"></tbody>
@@ -1678,7 +1687,7 @@ body:not(.auth-ready) #project-running-modal {
             </div>
         </div>
         <script defer src="./resources/supabase-config.js?v=20261123.5"></script>
-        <script defer src="./resources/browser-auth.js?v=20261210.14"></script>
+        <script defer src="./resources/browser-auth.js?v=20261210.15"></script>
         
     </body>
 </html>

@@ -152,35 +152,51 @@ var doHover = false;
 
 function createPopupField(currentFeature, currentFeatureKeys, layer) {
     var popupText = '';
+    var fieldAliases = layer.get('fieldAliases') || {};
     for (var i = 0; i < currentFeatureKeys.length; i++) {
-        if (currentFeatureKeys[i] != 'geometry' && currentFeatureKeys[i] != 'layerObject' && currentFeatureKeys[i] != 'idO') {
+        var fieldKey = currentFeatureKeys[i];
+        var fieldName = fieldKey.toLowerCase();
+        var fieldAlias = fieldAliases[fieldKey] || '';
+        var normalizedFieldName = fieldName.replace(/[\s_-]+/g, '');
+        var normalizedFieldAlias = String(fieldAlias).trim().toLowerCase().replace(/[\s_-]+/g, '');
+        var fieldValue = currentFeature.get(fieldKey);
+        if (currentFeatureKeys[i] != 'geometry' &&
+            currentFeatureKeys[i] != 'layerObject' &&
+            currentFeatureKeys[i] != 'idO' &&
+            normalizedFieldName != 'ward' &&
+            normalizedFieldName != 'district' &&
+            normalizedFieldName != 'city' &&
+            normalizedFieldAlias != 'ward' &&
+            normalizedFieldAlias != 'district' &&
+            normalizedFieldAlias != 'city' &&
+            fieldValue != null &&
+            String(fieldValue).trim() !== '') {
             var popupField = '';
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "hidden field") {
+            if (layer.get('fieldLabels')[fieldKey] == "hidden field") {
                 continue;
-            } else if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
-                if (currentFeature.get(currentFeatureKeys[i]) == null) {
+            } else if (layer.get('fieldLabels')[fieldKey] == "inline label - visible with data") {
+                if (fieldValue == null) {
                     continue;
                 }
             }
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - always visible" ||
-                layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
-                popupField += '<th>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</th><td>';
+            if (layer.get('fieldLabels')[fieldKey] == "inline label - always visible" ||
+                layer.get('fieldLabels')[fieldKey] == "inline label - visible with data") {
+                popupField += '<th>' + fieldAlias + '</th><td>';
             } else {
                 popupField += '<td colspan="2">';
             }
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
-                if (currentFeature.get(currentFeatureKeys[i]) == null) {
+            if (layer.get('fieldLabels')[fieldKey] == "header label - visible with data") {
+                if (fieldValue == null) {
                     continue;
                 }
             }
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - always visible" ||
-                layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
-                popupField += '<strong>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</strong><br />';
+            if (layer.get('fieldLabels')[fieldKey] == "header label - always visible" ||
+                layer.get('fieldLabels')[fieldKey] == "header label - visible with data") {
+                popupField += '<strong>' + fieldAlias + '</strong><br />';
             }
-            if (layer.get('fieldImages')[currentFeatureKeys[i]] != "ExternalResource") {
-				popupField += (currentFeature.get(currentFeatureKeys[i]) != null ? autolinker.link(currentFeature.get(currentFeatureKeys[i]).toLocaleString()) + '</td>' : '');
+            if (layer.get('fieldImages')[fieldKey] != "ExternalResource") {
+				popupField += autolinker.link(fieldValue.toLocaleString()) + '</td>';
 			} else {
-				var fieldValue = currentFeature.get(currentFeatureKeys[i]);
 				if (/\.(gif|jpg|jpeg|tif|tiff|png|avif|webp|svg)$/i.test(fieldValue)) {
 					popupField += (fieldValue != null ? '<img src="images/' + fieldValue.replace(/[\\\/:]/g, '_').trim() + '" /></td>' : '');
 				} else if (/\.(mp4|webm|ogg|avi|mov|flv)$/i.test(fieldValue)) {
@@ -191,7 +207,7 @@ function createPopupField(currentFeature, currentFeatureKeys, layer) {
 					popupField += (fieldValue != null ? autolinker.link(fieldValue.toLocaleString()) + '</td>' : '');
 				}
 			}
-            popupText += '<tr>' + popupField + '</tr>';
+            if (popupField) popupText += '<tr>' + popupField + '</tr>';
         }
     }
     return popupText;
@@ -242,19 +258,24 @@ function onPointerMove(evt) {
                 for(var n=0; n<clusteredFeatures.length; n++) {
                     currentFeature = clusteredFeatures[n];
                     currentFeatureKeys = currentFeature.getKeys();
+                    var popupField = createPopupField(currentFeature, currentFeatureKeys, layer);
+                    if (!popupField) continue;
                     popupText += '<li><table>'
                     popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
-                    popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
+                    popupText += popupField;
                     popupText += '</table></li>';    
                 }
             }
         } else {
             currentFeatureKeys = currentFeature.getKeys();
             if (doPopup) {
-                popupText += '<li><table>';
-                popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
-                popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
-                popupText += '</table></li>';
+                var popupField = createPopupField(currentFeature, currentFeatureKeys, layer);
+                if (popupField) {
+                    popupText += '<li><table>';
+                    popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
+                    popupText += popupField;
+                    popupText += '</table></li>';
+                }
             }
         }
     }
@@ -325,6 +346,7 @@ function onPointerMove(evt) {
     if (doHover) {
         if (popupText) {
 			content.innerHTML = popupText;
+            if (removeAdministrativePopupFields()) return;
             container.style.display = 'block';
             overlayPopup.setPosition(coord);
         } else {
@@ -340,9 +362,29 @@ var popupContent = '';
 var popupCoord = null;
 var featuresPopupActive = false;
 
+function removeAdministrativePopupFields() {
+    var removedField = false;
+    content.querySelectorAll('tr').forEach(function(row) {
+        var label = row.querySelector('th, strong');
+        var fieldName = label && label.textContent.trim().toLowerCase();
+        if (fieldName === 'ward' || fieldName === 'district' || fieldName === 'city') {
+            row.remove();
+            removedField = true;
+        }
+    });
+    if (removedField && !content.querySelector('tr')) {
+        popupContent = '';
+        container.style.display = 'none';
+        overlayPopup.setPosition(undefined);
+        return true;
+    }
+    return false;
+}
+
 function updatePopup() {
     if (popupContent) {
         content.innerHTML = popupContent;
+        if (removeAdministrativePopupFields()) return;
         container.style.display = 'block';
 		overlayPopup.setPosition(popupCoord);
     } else {
@@ -355,6 +397,17 @@ function updatePopup() {
 function isCoordinateRulerActive() {
     var rulerButton = document.getElementById('coordinate-ruler-button');
     return !!rulerButton && rulerButton.getAttribute('aria-pressed') === 'true';
+}
+
+function isAdministrativeBoundaryLayer(layer) {
+    var fieldAliases = layer.get('fieldAliases') || {};
+    var fields = Object.keys(fieldAliases).map(function(field) {
+        return field.toLowerCase();
+    });
+    return fields.length > 0 &&
+        fields.every(function(field) {
+            return field === 'ward' || field === 'district' || field === 'city';
+        });
 }
 
 function onSingleClickFeatures(evt) {
@@ -372,7 +425,9 @@ function onSingleClickFeatures(evt) {
     var popupText = '<ul>';
     
     map.forEachFeatureAtPixel(pixel, function(feature, layer) {
-        if (layer && feature instanceof ol.Feature && (layer.get("interactive") || layer.get("interactive") === undefined)) {
+        if (layer && !isAdministrativeBoundaryLayer(layer) &&
+            feature instanceof ol.Feature &&
+            (layer.get("interactive") || layer.get("interactive") === undefined)) {
             var doPopup = false;
             for (var k in layer.get('fieldImages')) {
                 if (layer.get('fieldImages')[k] !== "Hidden") {
@@ -386,19 +441,24 @@ function onSingleClickFeatures(evt) {
                     for(var n = 0; n < clusteredFeatures.length; n++) {
                         currentFeature = clusteredFeatures[n];
                         currentFeatureKeys = currentFeature.getKeys();
+                        var popupField = createPopupField(currentFeature, currentFeatureKeys, layer);
+                        if (!popupField) continue;
                         popupText += '<li><table>';
                         popupText += '<a><b>' + layer.get('popuplayertitle') + '</b></a>';
-                        popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
+                        popupText += popupField;
                         popupText += '</table></li>';    
                     }
                 }
             } else {
                 currentFeatureKeys = currentFeature.getKeys();
                 if (doPopup) {
-                    popupText += '<li><table>';
-                    popupText += '<a><b>' + layer.get('popuplayertitle') + '</b></a>';
-                    popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
-                    popupText += '</table>';
+                    var popupField = createPopupField(currentFeature, currentFeatureKeys, layer);
+                    if (popupField) {
+                        popupText += '<li><table>';
+                        popupText += '<a><b>' + layer.get('popuplayertitle') + '</b></a>';
+                        popupText += popupField;
+                        popupText += '</table>';
+                    }
                 }
             }
         }

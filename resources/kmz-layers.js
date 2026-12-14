@@ -2,11 +2,10 @@
     'use strict';
 
     const kmzFiles = [
-        { file: 'BACKBONE_HIFI.kmz', title: 'BACKBONE HIFI' },
-        { file: 'FEEDER_HIFI.kmz', title: 'FEEDER HIFI' },
-        { file: 'FEEDER_ORBIT2.kmz', title: 'FEEDER ORBIT2' },
-        { file: 'FIBERISASI.kmz', title: 'FIBERISASI' },
-        { file: 'Revitalisasi_BB_Ring_Metro.kmz', title: 'Revitalisasi BB Ring Metro' }
+        {
+            file: 'Jalur Surabaya BB Orbit & HiFi(2020).kmz',
+            title: 'Jalur Surabaya BB Orbit & HiFi (2020)'
+        }
     ];
     const hiddenProperties = new Set(['city', 'district', 'ward']);
 
@@ -244,7 +243,7 @@
         if (loadingMessage) loadingMessage.textContent = 'Memuat layer jaringan dari file KMZ...';
 
         loadPromise = Promise.all(kmzFiles.map(async item => {
-            const response = await fetch(`layers/${item.file}`);
+            const response = await fetch(`layers/${encodeURIComponent(item.file)}`);
             if (!response.ok) {
                 throw new Error(`Gagal memuat ${item.file} (HTTP ${response.status}).`);
             }

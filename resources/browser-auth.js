@@ -8,8 +8,6 @@
     let authClient;
     let localCsrfToken = '';
     let activeAccount = null;
-    window.dashboardSupabaseClient = null;
-    window.dashboardActiveAccount = null;
     let listedAccounts = [];
     let editingAccountId = null;
     let resolveReady;
@@ -32,10 +30,10 @@
             'resources/ol-layerswitcher.js',
             'resources/photon-geocoder-autocomplete.min.js',
             'resources/olms.js',
-            'resources/kmz-layers.js?v=20261210.7',
+            'resources/kmz-layers.js?v=20261214.1',
             'resources/Autolinker.min.js',
             'resources/qgis2web.js?v=20261210.4',
-            'resources/customer-map.js?v=20261210.4'
+            'resources/customer-map.js?v=20261210.7'
         ];
 
         const loadingMessage = byId('map-loading-message');
@@ -152,13 +150,12 @@
 
     function loginAccount(account) {
         activeAccount = { userId: account.user_id, username: account.username, role: account.role };
+        window.dashboardAccount = activeAccount;
+        window.dispatchEvent(new Event('dashboardaccountchange'));
         sessionStorage.setItem(SESSION_LABEL, account.username);
         byId('auth-session-label').textContent =
             `${activeAccount.username} ${activeAccount.role === 'admin' ? 'Admin' : 'User'}`;
         byId('auth-manage-users').hidden = activeAccount.role !== 'admin';
-        byId('auth-project-running').hidden = activeAccount.role !== 'admin';
-        window.dashboardSupabaseClient = authClient || null;
-        window.dashboardActiveAccount = activeAccount;
         setProfileMenuOpen(false);
         byId('auth-gate').hidden = true;
         document.body.classList.add('auth-ready');
@@ -172,9 +169,8 @@
 
     function showLogin() {
         activeAccount = null;
-        window.dashboardSupabaseClient = null;
-        window.dashboardActiveAccount = null;
-        byId('auth-project-running').hidden = true;
+        window.dashboardAccount = null;
+        window.dispatchEvent(new Event('dashboardaccountchange'));
         setProfileMenuOpen(false);
         sessionStorage.removeItem(SESSION_LABEL);
         document.body.classList.remove('auth-ready');
@@ -183,10 +179,6 @@
         byId('auth-login-view').hidden = false;
         byId('user-management-modal').hidden = true;
         byId('change-password-modal').hidden = true;
-        const runningModal = byId('project-running-modal');
-        if (runningModal) runningModal.hidden = true;
-        const runningToast = byId('project-running-toast');
-        if (runningToast) runningToast.hidden = true;
         byId('auth-login-username').focus();
     }
 
@@ -542,8 +534,7 @@
                     byId('auth-session-label').textContent =
                         `${activeAccount.username} ${activeAccount.role === 'admin' ? 'Admin' : 'User'}`;
                     byId('auth-manage-users').hidden = activeAccount.role !== 'admin';
-                    byId('auth-project-running').hidden = activeAccount.role !== 'admin';
-                    window.dashboardActiveAccount = activeAccount;
+                    window.dispatchEvent(new Event('dashboardaccountchange'));
                     if (activeAccount.role !== 'admin') {
                         byId('user-management-modal').hidden = true;
                         setMessage('admin-user-message', successMessage);

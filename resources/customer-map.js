@@ -3139,6 +3139,25 @@ function showProjectRunningToast(message, type = 'success') {
     }, type === 'error' ? 7000 : 4000);
 }
 
+function getProjectRunningSlideshowItems() {
+    if (projectRunningRecords.length) {
+        return projectRunningRecords.map(project => ({
+            name: project.name,
+            city: project.city,
+            location: project.location
+        }));
+    }
+    return groupProjectsByName(projectRecords).map(group => {
+        const project = group[0];
+        return {
+            name: project.name,
+            city: project.city,
+            location: [project.location, project.implementationDate, project.workStatus]
+                .filter(Boolean).join(' · ')
+        };
+    }).filter(item => item.name || item.city || item.location);
+}
+
 function renderProjectRunningSlideshow() {
     const slideshow = document.getElementById('project-running-slideshow');
     const name = document.getElementById('project-running-slide-name');
@@ -3150,7 +3169,8 @@ function renderProjectRunningSlideshow() {
     const next = document.getElementById('project-running-slide-next');
     if (!slideshow || !name || !city || !location || !count || !previous || !pause || !next) return;
 
-    const total = projectRunningRecords.length;
+    const items = getProjectRunningSlideshowItems();
+    const total = items.length;
     if (!total) {
         slideshow.hidden = true;
         window.clearInterval(projectRunningSlideshowTimer);
@@ -3159,7 +3179,7 @@ function renderProjectRunningSlideshow() {
     }
 
     projectRunningSlideshowIndex %= total;
-    const project = projectRunningRecords[projectRunningSlideshowIndex];
+    const project = items[projectRunningSlideshowIndex];
     name.textContent = project.name || 'Project tanpa nama';
     city.textContent = project.city || '-';
     location.textContent = project.location || '-';
@@ -3179,7 +3199,7 @@ function renderProjectRunningSlideshow() {
 
     if (hasMultipleProjects && !projectRunningSlideshowPaused && !projectRunningSlideshowTimer) {
         projectRunningSlideshowTimer = window.setInterval(() => {
-            projectRunningSlideshowIndex = (projectRunningSlideshowIndex + 1) % projectRunningRecords.length;
+            projectRunningSlideshowIndex = (projectRunningSlideshowIndex + 1) % total;
             renderProjectRunningSlideshow();
         }, 6000);
     } else if ((!hasMultipleProjects || projectRunningSlideshowPaused) && projectRunningSlideshowTimer) {
@@ -3386,12 +3406,15 @@ function setupProjectRunningModal() {
     });
     document.getElementById('project-running-form').addEventListener('submit', saveProjectRunning);
     document.getElementById('project-running-slide-previous').addEventListener('click', () => {
-        projectRunningSlideshowIndex =
-            (projectRunningSlideshowIndex + projectRunningRecords.length - 1) % projectRunningRecords.length;
+        const total = getProjectRunningSlideshowItems().length;
+        if (!total) return;
+        projectRunningSlideshowIndex = (projectRunningSlideshowIndex + total - 1) % total;
         renderProjectRunningSlideshow();
     });
     document.getElementById('project-running-slide-next').addEventListener('click', () => {
-        projectRunningSlideshowIndex = (projectRunningSlideshowIndex + 1) % projectRunningRecords.length;
+        const total = getProjectRunningSlideshowItems().length;
+        if (!total) return;
+        projectRunningSlideshowIndex = (projectRunningSlideshowIndex + 1) % total;
         renderProjectRunningSlideshow();
     });
     document.getElementById('project-running-slide-pause').addEventListener('click', () => {
@@ -3421,6 +3444,7 @@ function setupProjectRunningModal() {
 
     if (!window.dashboardSupabaseClient) {
         console.warn('[PROJECT_RUNNING] Supabase tidak tersedia pada mode login lokal; daftar project dilewati.');
+        renderProjectRunningSlideshow();
         return;
     }
     loadProjectRunningRecords().catch(error => {
@@ -3707,6 +3731,7 @@ async function loadProjectData() {
     }
 
     filteredProjectRecords = projectRecords.slice();
+    renderProjectRunningSlideshow();
     const features = createProjectFeatures(filteredProjectRecords);
 
     if (projectLayer) map.removeLayer(projectLayer);
